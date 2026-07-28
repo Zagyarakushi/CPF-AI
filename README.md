@@ -2,7 +2,7 @@
 An end-to-end AI-powered computational photography framework for low-light restoration, denoising, image enhancement, super-resolution and learned downsampling.
 
 ## Repository structure
-
+```text
 computational-photography/
 │
 ├── backend/                     # Model inference API and backend service
@@ -47,6 +47,7 @@ computational-photography/
 ├── README.md
 ├── LICENSE
 └── .gitignore
+```
 
 ### Directory Overview
 
