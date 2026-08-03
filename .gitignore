@@ -1,0 +1,37 @@
+# VSCode
+.vscode/
+
+# Audio
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# Text / logs
+*.txt
+*.log
+
+# PDFs
+*.pdf
+
+# Training artifacts
+*.json
+checkpoint*
+*.ckpt
+*.pth
+*.pt
+
+# Data
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual env
+ml_env/
+venv/
+
+# Keys
+*.key
