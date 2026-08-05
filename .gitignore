@@ -9,7 +9,6 @@
 *.m4a
 
 # Text / logs
-*.txt
 *.log
 
 # PDFs
@@ -24,6 +23,8 @@ checkpoint*
 
 # Data
 data/
+*.tar
+*.zip
 
 # Python cache
 __pycache__/
