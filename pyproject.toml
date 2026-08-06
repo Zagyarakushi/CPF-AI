@@ -10,7 +10,8 @@ dependencies = [
     "black",
     "ruff",
     "numpy",
-    "tqdm"
+    "tqdm",
+    "torchmetrics"
 ]
 
 [tool.black]
