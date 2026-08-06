@@ -3,6 +3,7 @@ An end-to-end AI-powered computational photography framework for low-light resto
 
 ## Repository structure
 
+```text
 computational-photography/
 │
 ├── backend/                     # Model inference API and backend service
@@ -47,6 +48,7 @@ computational-photography/
 ├── README.md
 ├── LICENSE
 └── .gitignore
+```
 
 ### Directory Overview
 
