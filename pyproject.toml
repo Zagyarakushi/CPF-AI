@@ -1,3 +1,18 @@
+[project]
+name = "cpf-ai"
+version = "0.1.0"
+description = "Computational Photography Framework - AI"
+dependencies = [
+    "torch",
+    "torchvision",
+    "pillow",
+    "pytest",
+    "black",
+    "ruff",
+    "numpy",
+    "tqdm"
+]
+
 [tool.black]
 line-length = 88
 target-version = ["py311"]
@@ -28,4 +43,17 @@ pythonpath = [
 
 testpaths = [
     "tests"
+]
+
+[tool.setuptools.packages.find]
+include = [
+    "models*",
+    "training*"
+]
+exclude = [
+    "tests*",
+    "frontend*",
+    "backend*",
+    "monitoring*",
+    "configs*"
 ]
