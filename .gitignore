@@ -3,3 +3,4 @@ checkpoint*
 __pycache__/
 *jpg
 *png
+evaluation_results/
