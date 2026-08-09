@@ -11,7 +11,8 @@ dependencies = [
     "ruff",
     "numpy",
     "tqdm",
-    "torchmetrics"
+    "torchmetrics",
+    "scikit-learn"
 ]
 
 [tool.black]
