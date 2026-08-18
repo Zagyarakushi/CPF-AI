@@ -29,7 +29,7 @@ def pad_to_multiple(x, multiple=8):
 # Load model
 # ==========================
 
-model = IlluWaveMamba3(dim=32, num_mamba_blocks=2)
+model = IlluWaveMamba3(dim=64, num_mamba_blocks=2)
 
 
 checkpoint = torch.load(
@@ -49,8 +49,8 @@ model.eval()
 # Load image
 # ==========================
 
-img = Image.open("dark.png").convert("RGB")
-
+# img = Image.open("low00690.png").convert("RGB")
+img = Image.open("dark.jpg").convert("RGB")
 
 transform = transforms.ToTensor()
 
