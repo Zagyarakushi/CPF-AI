@@ -2,40 +2,49 @@ from torch import nn
 
 
 class DetailEnhancement(nn.Module):
-    """
-    High-frequency detail enhancement module.
-
-    Input:
-        HF wavelet features:
-        B x (3*C) x H x W
-
-        where:
-        HL + LH + HH are concatenated
-
-    Output:
-        Enhanced high-frequency features:
-        B x C x H x W
-    """
 
     def __init__(self, dim):
 
         super().__init__()
 
-        self.net = nn.Sequential(
-            nn.Conv2d(dim * 3, dim, kernel_size=3, stride=1, padding=1),
+        self.input_proj = nn.Conv2d(
+            dim * 3,
+            dim,
+            kernel_size=1,
+        )
+
+        self.block = nn.Sequential(
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
             nn.GELU(),
-            nn.Conv2d(dim, dim, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+        )
+
+        self.output_proj = nn.Conv2d(
+            dim,
+            dim,
+            kernel_size=1,
         )
 
     def forward(self, hf):
-        """
-        hf:
-            Concatenated wavelet high-frequency bands
 
-            [HL, LH, HH]
+        x = self.input_proj(hf)
 
-            Shape:
-            B x 3C x H x W
-        """
+        residual = x
 
-        return self.net(hf)
+        x = self.block(x)
+
+        x = x + residual
+
+        x = self.output_proj(x)
+
+        return x

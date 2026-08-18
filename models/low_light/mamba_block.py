@@ -1,14 +1,14 @@
 from torch import nn
 
 # ==========================================================
-# Mamba3 import with CPU fallback
+# Mamba3 import
 # ==========================================================
 
 try:
+
     from mamba_ssm import Mamba3
 
     print("Using real Mamba3 backend.")
-
 
 except ImportError:
 
@@ -16,21 +16,28 @@ except ImportError:
 
     class Mamba3(nn.Module):
         """
-        CPU fallback implementation.
+        CPU fallback.
 
         This is NOT the real Mamba3.
-        It only provides the same interface so the
-        architecture can be developed and tested.
+        It only provides a compatible interface for
+        architecture development and testing.
         """
 
         def __init__(self, d_model, **kwargs):
+
             super().__init__()
 
             self.net = nn.Sequential(
                 nn.LayerNorm(d_model),
-                nn.Linear(d_model, d_model * 4),
+                nn.Linear(
+                    d_model,
+                    d_model * 4,
+                ),
                 nn.GELU(),
-                nn.Linear(d_model * 4, d_model),
+                nn.Linear(
+                    d_model * 4,
+                    d_model,
+                ),
             )
 
         def forward(self, x):
@@ -44,9 +51,6 @@ except ImportError:
 
 
 class Mamba3Block(nn.Module):
-    """
-    BCHW -> (B, HW, C) -> Mamba3 -> BCHW
-    """
 
     def __init__(
         self,
@@ -75,22 +79,27 @@ class Mamba3Block(nn.Module):
 
     def forward(self, x):
 
-        # x = B,C,H,W
-
+        # BCHW
         B, C, H, W = x.shape
 
         residual = x
 
-        # BCHW -> B,HW,C
-
+        # BCHW -> BHW C
         x = x.flatten(2).transpose(1, 2)
 
+        # Normalisation
         x = self.norm(x)
 
+        # Mamba
         x = self.mamba(x)
 
-        # B,HW,C -> BCHW
+        # BHW C -> BCHW
+        x = x.transpose(1, 2).reshape(
+            B,
+            C,
+            H,
+            W,
+        )
 
-        x = x.transpose(1, 2).reshape(B, C, H, W)
-
+        # Residual
         return x + residual

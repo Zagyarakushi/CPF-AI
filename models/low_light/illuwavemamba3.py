@@ -8,181 +8,428 @@ from models.low_light.illumination import IlluminationEstimator
 from models.low_light.mamba_block import Mamba3Block
 from models.low_light.wavelet import DWT, IWT
 
-# ==========================================================
-# WaveMamba3 Low Light Network
-# ==========================================================
-
 
 class IlluWaveMamba3(nn.Module):
 
-    def __init__(self, dim=64, num_mamba_blocks=4):
-
+    def __init__(
+        self,
+        dim=64,
+        num_mamba_blocks=2,
+    ):
         super().__init__()
-
-        # --------------------------
-        # Illumination
-        # --------------------------
-
-        self.illumination = IlluminationEstimator(dim)
-
-        self.illum_proj = nn.Conv2d(dim, dim, 1)
-
-        # --------------------------
-        # Wavelet
-        # --------------------------
-
-        self.dwt = DWT()
-        self.iwt = IWT()
-
-        # --------------------------
-        # Input projection
-        # --------------------------
-
-        self.input_proj = nn.Conv2d(3, dim, 3, 1, 1)
-
-        # --------------------------
-        # HF enhancement
-        # --------------------------
-
-        self.hf_enhance = DetailEnhancement(dim)
-
-        # --------------------------
-        # Frequency fusion
-        # --------------------------
-
-        self.frequency_fusion = FrequencyFusion(dim)
-
-        # --------------------------
-        # Mamba3
-        # --------------------------
-
-        self.mamba = nn.Sequential(*[Mamba3Block(dim) for _ in range(num_mamba_blocks)])
-
-        # ==================================================
-        # Residual wavelet prediction
-        # ==================================================
-        #
-        # Predict:
-        #
-        # ΔLL
-        # ΔHL
-        # ΔLH
-        # ΔHH
-        #
-        # instead of replacing wavelets
-        #
-
-        self.wavelet_residual = nn.Conv2d(dim, dim * 4, 3, 1, 1)
-
-        # --------------------------
-        # Output
-        # --------------------------
-
-        self.output_proj = nn.Conv2d(dim, 3, 3, 1, 1)
-
-    def forward(self, x):
-
-        identity = x
 
         # ==================================================
         # Illumination estimation
         # ==================================================
 
-        illum_feat, illum_map = self.illumination(x)
+        self.illumination = IlluminationEstimator(dim)
 
-        # ==================================================
-        # Feature extraction
-        # ==================================================
-
-        feat = self.input_proj(x)
-
-        # ==================================================
-        # Wavelet decomposition
-        # ==================================================
-
-        LL, HL, LH, HH = self.dwt(feat)
-
-        # Keep original wavelets
-        #
-        # They will receive residual corrections later
-
-        orig_LL = LL
-        orig_HL = HL
-        orig_LH = LH
-        orig_HH = HH
-
-        # ==================================================
-        # High frequency branch
-        # ==================================================
-
-        HF = torch.cat([HL, LH, HH], dim=1)
-
-        # ==================================================
-        # Illumination guidance
-        # ==================================================
-
-        illum_feat = F.interpolate(
-            illum_feat, size=LL.shape[-2:], mode="bilinear", align_corners=False
+        self.illum_proj = nn.Conv2d(
+            dim,
+            dim,
+            kernel_size=1,
         )
 
-        illum_map = F.interpolate(
-            illum_map, size=LL.shape[-2:], mode="bilinear", align_corners=False
+        self.illum_gate = nn.Sequential(
+            nn.Conv2d(
+                dim + 1,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            nn.GELU(),
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=1,
+            ),
+            nn.Sigmoid(),
         )
 
-        LL = LL + self.illum_proj(illum_feat)
-
-        LL = LL * (1 + illum_map)
-
         # ==================================================
-        # Detail enhancement
+        # Wavelet
         # ==================================================
 
-        HF = self.hf_enhance(HF)
+        self.dwt = DWT()
+        self.iwt = IWT()
+
+        # ==================================================
+        # Input projection
+        # ==================================================
+
+        self.input_proj = nn.Conv2d(
+            3,
+            dim,
+            kernel_size=3,
+            padding=1,
+        )
+
+        # ==================================================
+        # High-frequency processing
+        # ==================================================
+
+        self.hf_enhance = DetailEnhancement(dim)
+
+        # ==================================================
+        # High-frequency gate
+        # ==================================================
+
+        self.detail_gate = nn.Sequential(
+            nn.Conv2d(
+                dim * 4,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            nn.GELU(),
+            nn.Conv2d(
+                dim,
+                dim * 3,
+                kernel_size=1,
+            ),
+            nn.Sigmoid(),
+        )
 
         # ==================================================
         # Frequency fusion
         # ==================================================
 
-        x = self.frequency_fusion(LL, HF)
+        self.frequency_fusion = FrequencyFusion(dim)
 
         # ==================================================
-        # Mamba global modelling
+        # Mamba
         # ==================================================
 
-        x = self.mamba(x)
+        self.mamba = nn.Sequential(
+            *[
+                Mamba3Block(dim)
+                for _ in range(num_mamba_blocks)
+            ]
+        )
 
         # ==================================================
-        # Predict wavelet corrections
+        # Wavelet residual
         # ==================================================
 
-        delta_wave = self.wavelet_residual(x)
+        self.wavelet_residual = nn.Conv2d(
+            dim,
+            dim * 4,
+            kernel_size=3,
+            padding=1,
+        )
 
-        delta_LL, delta_HL, delta_LH, delta_HH = torch.chunk(delta_wave, 4, dim=1)
-
-        # ==================================================
-        # Residual wavelet reconstruction
-        # ==================================================
-
-        LL = orig_LL + delta_LL
-
-        HL = orig_HL + delta_HL
-
-        LH = orig_LH + delta_LH
-
-        HH = orig_HH + delta_HH
-
-        wavelet = torch.cat([LL, HL, LH, HH], dim=1)
+        # Start residual prediction very small.
+        nn.init.zeros_(self.wavelet_residual.weight)
+        nn.init.zeros_(self.wavelet_residual.bias)
 
         # ==================================================
-        # Inverse wavelet
+        # Reconstruct feature representation
         # ==================================================
+
+        self.feature_refine = nn.Sequential(
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            nn.GELU(),
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+        )
+
+        # ==================================================
+        # RGB output
+        # ==================================================
+
+        self.output_proj = nn.Sequential(
+            nn.Conv2d(
+                dim,
+                dim,
+                kernel_size=3,
+                padding=1,
+            ),
+            nn.GELU(),
+            nn.Conv2d(
+                dim,
+                3,
+                kernel_size=3,
+                padding=1,
+            ),
+        )
+
+        # ==================================================
+        # Direct RGB residual branch
+        #
+        # Helps preserve colour information from the
+        # original image instead of forcing everything
+        # through the wavelet feature representation.
+        # ==================================================
+
+        self.rgb_residual = nn.Conv2d(
+            3,
+            3,
+            kernel_size=3,
+            padding=1,
+        )
+
+        nn.init.zeros_(self.rgb_residual.weight)
+        nn.init.zeros_(self.rgb_residual.bias)
+
+        # ==================================================
+        # conservative residual scale
+        # ==================================================
+
+        self.res_scale = nn.Parameter(
+            torch.tensor(0.1)
+        )
+
+    # ======================================================
+    # Forward
+    # ======================================================
+
+    def forward(self, input_image):
+
+        identity = input_image
+
+        # ==================================================
+        # 1. Illumination estimation
+        # ==================================================
+
+        illum_feat, illum_map = self.illumination(
+            input_image
+        )
+
+        # ==================================================
+        # 2. Feature extraction
+        # ==================================================
+
+        feat = self.input_proj(input_image)
+
+        # ==================================================
+        # 3. Wavelet decomposition
+        # ==================================================
+
+        LL, HL, LH, HH = self.dwt(feat)
+
+        original_LL = LL
+        original_HL = HL
+        original_LH = LH
+        original_HH = HH
+
+        # ==================================================
+        # 4. Match illumination resolution
+        # ==================================================
+
+        illum_feat = F.interpolate(
+            illum_feat,
+            size=LL.shape[-2:],
+            mode="bilinear",
+            align_corners=False,
+        )
+
+        illum_map = F.interpolate(
+            illum_map,
+            size=LL.shape[-2:],
+            mode="bilinear",
+            align_corners=False,
+        )
+
+        # Keep illumination map in a sensible range.
+        illum_map = torch.clamp(
+            illum_map,
+            0.0,
+            1.0,
+        )
+
+        # ==================================================
+        # 5. Illumination-guided LL enhancement
+        # ==================================================
+
+        projected_illum = self.illum_proj(
+            illum_feat
+        )
+
+        illum_gate_input = torch.cat(
+            [
+                illum_feat,
+                illum_map,
+            ],
+            dim=1,
+        )
+
+        illum_gate = self.illum_gate(
+            illum_gate_input
+        )
+
+        # Much more conservative than directly multiplying LL.
+        #
+        # 0.1 prevents illumination estimation from
+        # destroying the original low-frequency information.
+
+        LL = LL + (
+            0.1
+            * projected_illum
+            * illum_gate
+            * illum_map
+        )
+
+        # ==================================================
+        # 6. High-frequency representation
+        # ==================================================
+
+        HF = torch.cat(
+            [
+                HL,
+                LH,
+                HH,
+            ],
+            dim=1,
+        )
+
+        # ==================================================
+        # 7. Illumination-conditioned HF gating
+        # ==================================================
+
+        gate_input = torch.cat(
+            [
+                HF,
+                illum_feat,
+            ],
+            dim=1,
+        )
+
+        detail_gate = self.detail_gate(
+            gate_input
+        )
+
+        # Preserve original detail.
+        #
+        # Gate is approximately:
+        #
+        # 0.5 -> 1.5
+        #
+        # rather than:
+        #
+        # 0 -> 1
+
+        HF = HF * (
+            0.75 + 0.5 * detail_gate
+        )
+
+        # ==================================================
+        # 8. High-frequency enhancement
+        # ==================================================
+
+        HF = self.hf_enhance(HF)
+
+        # ==================================================
+        # 9. Frequency fusion
+        # ==================================================
+
+        fused = self.frequency_fusion(
+            LL,
+            HF,
+        )
+
+        # ==================================================
+        # 10. Mamba
+        # ==================================================
+
+        features = self.mamba(fused)
+
+        # ==================================================
+        # 11. Wavelet residual prediction
+        # ==================================================
+
+        delta_wave = self.wavelet_residual(
+            features
+        )
+
+        delta_LL, delta_HL, delta_LH, delta_HH = torch.chunk(
+            delta_wave,
+            chunks=4,
+            dim=1,
+        )
+
+        # Keep wavelet modifications bounded.
+
+        delta_LL = 0.1 * torch.tanh(delta_LL)
+        delta_HL = 0.1 * torch.tanh(delta_HL)
+        delta_LH = 0.1 * torch.tanh(delta_LH)
+        delta_HH = 0.1 * torch.tanh(delta_HH)
+
+        # ==================================================
+        # 12. Residual wavelet reconstruction
+        # ==================================================
+
+        LL = original_LL + delta_LL
+        HL = original_HL + delta_HL
+        LH = original_LH + delta_LH
+        HH = original_HH + delta_HH
+
+        # ==================================================
+        # 13. IWT
+        # ==================================================
+
+        wavelet = torch.cat(
+            [
+                LL,
+                HL,
+                LH,
+                HH,
+            ],
+            dim=1,
+        )
 
         recon = self.iwt(wavelet)
 
         # ==================================================
-        # RGB reconstruction
+        # 14. Feature refinement
         # ==================================================
 
-        out = self.output_proj(recon)
+        recon = self.feature_refine(
+            recon
+        )
 
-        return out + identity
+        # ==================================================
+        # 15. RGB residual
+        # ==================================================
+
+        residual = self.output_proj(
+            recon
+        )
+
+        # Direct RGB residual helps preserve colour.
+        direct_residual = self.rgb_residual(
+            identity
+        )
+
+        residual = (
+            residual
+            + direct_residual
+        )
+
+        # ==================================================
+        # 16. Global residual
+        # ==================================================
+
+        output = identity + (
+            self.res_scale * residual
+        )
+
+        # # ==================================================
+        # # 17. Valid RGB range
+        # # ==================================================
+
+        # output = torch.clamp(
+        #     output,
+        #     0.0,
+        #     1.0,
+        # )
+
+        return output
