@@ -15,9 +15,9 @@ def test_dataset_loading(tmp_path):
 
     img = Image.new("RGB", (256, 256))
 
-    img.save(low / "001.png")
+    img.save(low / "low001.png")
 
-    img.save(high / "001.png")
+    img.save(high / "normal001.png")
 
     dataset = LowLightDataset(str(low), str(high), patch_size=128)
 
