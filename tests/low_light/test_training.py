@@ -1,5 +1,6 @@
-from torch.utils.data import DataLoader
 import torch
+from torch.utils.data import DataLoader
+
 from models.low_light.illuwavemamba3 import IlluWaveMamba3
 from training.low_light.synthetic_dataset import SyntheticLowLightDataset
 from training.low_light.train import train_model
