@@ -100,12 +100,7 @@ class IlluWaveMamba3(nn.Module):
         # Mamba
         # ==================================================
 
-        self.mamba = nn.Sequential(
-            *[
-                Mamba3Block(dim)
-                for _ in range(num_mamba_blocks)
-            ]
-        )
+        self.mamba = nn.Sequential(*[Mamba3Block(dim) for _ in range(num_mamba_blocks)])
 
         # ==================================================
         # Wavelet residual
@@ -198,9 +193,7 @@ class IlluWaveMamba3(nn.Module):
         # 1. Illumination estimation
         # ==================================================
 
-        illum_feat, illum_map = self.illumination(
-            input_image
-        )
+        illum_feat, illum_map = self.illumination(input_image)
 
         # ==================================================
         # 2. Feature extraction
@@ -248,9 +241,7 @@ class IlluWaveMamba3(nn.Module):
         # 5. Illumination-guided LL enhancement
         # ==================================================
 
-        projected_illum = self.illum_proj(
-            illum_feat
-        )
+        projected_illum = self.illum_proj(illum_feat)
 
         illum_gate_input = torch.cat(
             [
@@ -260,21 +251,14 @@ class IlluWaveMamba3(nn.Module):
             dim=1,
         )
 
-        illum_gate = self.illum_gate(
-            illum_gate_input
-        )
+        illum_gate = self.illum_gate(illum_gate_input)
 
         # Much more conservative than directly multiplying LL.
         #
         # 0.1 prevents illumination estimation from
         # destroying the original low-frequency information.
 
-        LL = LL + (
-            0.1
-            * projected_illum
-            * illum_gate
-            * illum_map
-        )
+        LL = LL + (0.1 * projected_illum * illum_gate * illum_map)
 
         # ==================================================
         # 6. High-frequency representation
@@ -301,9 +285,7 @@ class IlluWaveMamba3(nn.Module):
             dim=1,
         )
 
-        detail_gate = self.detail_gate(
-            gate_input
-        )
+        detail_gate = self.detail_gate(gate_input)
 
         # Preserve original detail.
         #
@@ -315,9 +297,7 @@ class IlluWaveMamba3(nn.Module):
         #
         # 0 -> 1
 
-        HF = HF * (
-            0.75 + 0.5 * detail_gate
-        )
+        HF = HF * (0.75 + 0.5 * detail_gate)
 
         # ==================================================
         # 8. High-frequency enhancement
@@ -344,9 +324,7 @@ class IlluWaveMamba3(nn.Module):
         # 11. Wavelet residual prediction
         # ==================================================
 
-        delta_wave = self.wavelet_residual(
-            features
-        )
+        delta_wave = self.wavelet_residual(features)
 
         delta_LL, delta_HL, delta_LH, delta_HH = torch.chunk(
             delta_wave,
@@ -390,35 +368,24 @@ class IlluWaveMamba3(nn.Module):
         # 14. Feature refinement
         # ==================================================
 
-        recon = self.feature_refine(
-            recon
-        )
+        recon = self.feature_refine(recon)
 
         # ==================================================
         # 15. RGB residual
         # ==================================================
 
-        residual = self.output_proj(
-            recon
-        )
+        residual = self.output_proj(recon)
 
         # Direct RGB residual helps preserve colour.
-        direct_residual = self.rgb_residual(
-            identity
-        )
+        direct_residual = self.rgb_residual(identity)
 
-        residual = (
-            residual
-            + direct_residual
-        )
+        residual = residual + direct_residual
 
         # ==================================================
         # 16. Global residual
         # ==================================================
 
-        output = identity + (
-            self.res_scale * residual
-        )
+        output = identity + (self.res_scale * residual)
 
         # # ==================================================
         # # 17. Valid RGB range

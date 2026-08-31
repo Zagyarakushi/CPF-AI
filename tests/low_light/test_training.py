@@ -87,13 +87,9 @@ def test_training(tmp_path):
 
     assert result["best_val_loss"] >= 0
 
-    assert len(
-        result["history"]["train_loss"]
-    ) == 1
+    assert len(result["history"]["train_loss"]) == 1
 
-    assert len(
-        result["history"]["val_loss"]
-    ) == 1
+    assert len(result["history"]["val_loss"]) == 1
 
     assert checkpoint.exists()
 

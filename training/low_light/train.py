@@ -37,21 +37,13 @@ SEED = 42
 
 CHECKPOINT_DIR = "checkpoints/low_light"
 
-BEST_CHECKPOINT_PATH = (
-    f"{CHECKPOINT_DIR}/best_illuwavemamba3.pth"
-)
+BEST_CHECKPOINT_PATH = f"{CHECKPOINT_DIR}/best_illuwavemamba3.pth"
 
-LAST_CHECKPOINT_PATH = (
-    f"{CHECKPOINT_DIR}/last_illuwavemamba3.pth"
-)
+LAST_CHECKPOINT_PATH = f"{CHECKPOINT_DIR}/last_illuwavemamba3.pth"
 
-HISTORY_PATH = (
-    f"{CHECKPOINT_DIR}/training_history.pth"
-)
+HISTORY_PATH = f"{CHECKPOINT_DIR}/training_history.pth"
 
-SPLIT_PATH = (
-    f"{CHECKPOINT_DIR}/dataset_split.pth"
-)
+SPLIT_PATH = f"{CHECKPOINT_DIR}/dataset_split.pth"
 
 
 # ==========================================================
@@ -98,13 +90,9 @@ class LowLightLoss(nn.Module):
         prediction,
         target,
     ):
-        pred_LL, pred_HL, pred_LH, pred_HH = self.dwt(
-            prediction
-        )
+        pred_LL, pred_HL, pred_LH, pred_HH = self.dwt(prediction)
 
-        target_LL, target_HL, target_LH, target_HH = self.dwt(
-            target
-        )
+        target_LL, target_HL, target_LH, target_HH = self.dwt(target)
 
         loss_LL = F.l1_loss(
             pred_LL,
@@ -126,12 +114,7 @@ class LowLightLoss(nn.Module):
             target_HH,
         )
 
-        return (
-            0.5 * loss_LL
-            + loss_HL
-            + loss_LH
-            + loss_HH
-        )
+        return 0.5 * loss_LL + loss_HL + loss_LH + loss_HH
 
     # ======================================================
     # Combined loss
@@ -166,11 +149,7 @@ class LowLightLoss(nn.Module):
             target,
         )
 
-        total = (
-            l1
-            + self.ssim_weight * ssim_loss
-            + self.wavelet_weight * wavelet
-        )
+        total = l1 + self.ssim_weight * ssim_loss + self.wavelet_weight * wavelet
 
         return total, {
             "l1": l1.detach().item(),
@@ -216,9 +195,7 @@ def train_one_epoch(
         batch_size = low.size(0)
         total_samples += batch_size
 
-        optimizer.zero_grad(
-            set_to_none=True
-        )
+        optimizer.zero_grad(set_to_none=True)
 
         # ==================================================
         # Forward
@@ -241,9 +218,7 @@ def train_one_epoch(
         # ==================================================
 
         if not torch.isfinite(loss):
-            raise RuntimeError(
-                "Training produced NaN/Inf loss."
-            )
+            raise RuntimeError("Training produced NaN/Inf loss.")
 
         # ==================================================
         # Backpropagation
@@ -276,26 +251,16 @@ def train_one_epoch(
         # Accumulate weighted metrics
         # ==================================================
 
-        running_total += (
-            metrics["total"] * batch_size
-        )
+        running_total += metrics["total"] * batch_size
 
-        running_l1 += (
-            metrics["l1"] * batch_size
-        )
+        running_l1 += metrics["l1"] * batch_size
 
-        running_ssim += (
-            metrics["ssim"] * batch_size
-        )
+        running_ssim += metrics["ssim"] * batch_size
 
-        running_wavelet += (
-            metrics["wavelet"] * batch_size
-        )
+        running_wavelet += metrics["wavelet"] * batch_size
 
     if total_samples == 0:
-        raise RuntimeError(
-            "Training dataloader is empty."
-        )
+        raise RuntimeError("Training dataloader is empty.")
 
     return {
         "loss": running_total / total_samples,
@@ -348,26 +313,16 @@ def validate(
             high,
         )
 
-        running_total += (
-            metrics["total"] * batch_size
-        )
+        running_total += metrics["total"] * batch_size
 
-        running_l1 += (
-            metrics["l1"] * batch_size
-        )
+        running_l1 += metrics["l1"] * batch_size
 
-        running_ssim += (
-            metrics["ssim"] * batch_size
-        )
+        running_ssim += metrics["ssim"] * batch_size
 
-        running_wavelet += (
-            metrics["wavelet"] * batch_size
-        )
+        running_wavelet += metrics["wavelet"] * batch_size
 
     if total_samples == 0:
-        raise RuntimeError(
-            "Validation dataloader is empty."
-        )
+        raise RuntimeError("Validation dataloader is empty.")
 
     return {
         "loss": running_total / total_samples,
@@ -396,31 +351,14 @@ def save_checkpoint(
 ):
     checkpoint = {
         "epoch": epoch,
-
-        "model_state_dict": (
-            model.state_dict()
-        ),
-
-        "optimizer_state_dict": (
-            optimizer.state_dict()
-        ),
-
-        "scheduler_state_dict": (
-            scheduler.state_dict()
-        ),
-
-        "scaler_state_dict": (
-            scaler.state_dict()
-        ),
-
+        "model_state_dict": (model.state_dict()),
+        "optimizer_state_dict": (optimizer.state_dict()),
+        "scheduler_state_dict": (scheduler.state_dict()),
+        "scaler_state_dict": (scaler.state_dict()),
         "best_val_loss": best_val_loss,
-
         "history": history,
-
         "train_indices": train_indices,
-
         "val_indices": val_indices,
-
         "config": {
             "model_dim": MODEL_DIM,
             "num_mamba_blocks": NUM_MAMBA_BLOCKS,
@@ -468,37 +406,26 @@ def load_checkpoint(
     # Model
     # ======================================================
 
-    model.load_state_dict(
-        checkpoint["model_state_dict"]
-    )
+    model.load_state_dict(checkpoint["model_state_dict"])
 
     # ======================================================
     # Optimizer
     # ======================================================
 
-    optimizer.load_state_dict(
-        checkpoint["optimizer_state_dict"]
-    )
+    optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
     # ======================================================
     # Scheduler
     # ======================================================
 
-    scheduler.load_state_dict(
-        checkpoint["scheduler_state_dict"]
-    )
+    scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
 
     # ======================================================
     # AMP scaler
     # ======================================================
 
-    if (
-        "scaler_state_dict" in checkpoint
-        and checkpoint["scaler_state_dict"]
-    ):
-        scaler.load_state_dict(
-            checkpoint["scaler_state_dict"]
-        )
+    if "scaler_state_dict" in checkpoint and checkpoint["scaler_state_dict"]:
+        scaler.load_state_dict(checkpoint["scaler_state_dict"])
 
     # ======================================================
     # Epoch
@@ -537,39 +464,21 @@ def load_checkpoint(
     # Dataset split
     # ======================================================
 
-    train_indices = checkpoint.get(
-        "train_indices"
-    )
+    train_indices = checkpoint.get("train_indices")
 
-    val_indices = checkpoint.get(
-        "val_indices"
-    )
+    val_indices = checkpoint.get("val_indices")
 
-    print(
-        f"Checkpoint epoch: {start_epoch}"
-    )
+    print(f"Checkpoint epoch: {start_epoch}")
 
-    print(
-        f"Best validation loss: "
-        f"{best_val_loss:.6f}"
-    )
+    print(f"Best validation loss: " f"{best_val_loss:.6f}")
 
-    print(
-        f"Resuming from epoch "
-        f"{start_epoch + 1}"
-    )
+    print(f"Resuming from epoch " f"{start_epoch + 1}")
 
     if train_indices is not None:
-        print(
-            f"Saved training split: "
-            f"{len(train_indices)} images"
-        )
+        print(f"Saved training split: " f"{len(train_indices)} images")
 
     if val_indices is not None:
-        print(
-            f"Saved validation split: "
-            f"{len(val_indices)} images"
-        )
+        print(f"Saved validation split: " f"{len(val_indices)} images")
 
     print("=" * 70)
     print()
@@ -606,15 +515,10 @@ def create_datasets():
 
     total_images = len(full_dataset)
 
-    print(
-        f"Total training images: "
-        f"{total_images}"
-    )
+    print(f"Total training images: " f"{total_images}")
 
     if total_images < 2:
-        raise RuntimeError(
-            "Dataset must contain at least 2 images."
-        )
+        raise RuntimeError("Dataset must contain at least 2 images.")
 
     # ======================================================
     # Split indices
@@ -687,24 +591,13 @@ def create_datasets():
     val_set = set(val_indices)
 
     if train_set.intersection(val_set):
-        raise RuntimeError(
-            "Training and validation sets overlap."
-        )
+        raise RuntimeError("Training and validation sets overlap.")
 
-    print(
-        f"Training images:   "
-        f"{len(train_dataset)}"
-    )
+    print(f"Training images:   " f"{len(train_dataset)}")
 
-    print(
-        f"Validation images: "
-        f"{len(val_dataset)}"
-    )
+    print(f"Validation images: " f"{len(val_dataset)}")
 
-    print(
-        f"Validation ratio:   "
-        f"{len(val_dataset) / total_images:.2%}"
-    )
+    print(f"Validation ratio:   " f"{len(val_dataset) / total_images:.2%}")
 
     return (
         train_dataset,
@@ -805,10 +698,7 @@ def train_model(
     # Resume
     # ======================================================
 
-    if (
-        resume
-        and os.path.isfile(last_checkpoint_path)
-    ):
+    if resume and os.path.isfile(last_checkpoint_path):
         (
             start_epoch,
             best_val_loss,
@@ -829,31 +719,21 @@ def train_model(
         # --------------------------------------------------
 
         if saved_train_indices is not None:
-            if list(saved_train_indices) != list(
-                train_indices
-            ):
+            if list(saved_train_indices) != list(train_indices):
                 raise RuntimeError(
-                    "Training dataset split differs "
-                    "from the checkpoint."
+                    "Training dataset split differs " "from the checkpoint."
                 )
 
         if saved_val_indices is not None:
-            if list(saved_val_indices) != list(
-                val_indices
-            ):
+            if list(saved_val_indices) != list(val_indices):
                 raise RuntimeError(
-                    "Validation dataset split differs "
-                    "from the checkpoint."
+                    "Validation dataset split differs " "from the checkpoint."
                 )
 
     elif resume:
-        print(
-            "No last checkpoint found."
-        )
+        print("No last checkpoint found.")
 
-        print(
-            "Starting training from epoch 1."
-        )
+        print("Starting training from epoch 1.")
 
     # ======================================================
     # Check whether training is complete
@@ -861,10 +741,7 @@ def train_model(
 
     if start_epoch >= epochs:
         print()
-        print(
-            f"Training is already complete "
-            f"({start_epoch}/{epochs} epochs)."
-        )
+        print(f"Training is already complete " f"({start_epoch}/{epochs} epochs).")
 
         return {
             "best_val_loss": best_val_loss,
@@ -880,21 +757,15 @@ def train_model(
         epochs,
     ):
         print()
-        print(
-            f"Epoch {epoch + 1}/{epochs}"
-        )
+        print(f"Epoch {epoch + 1}/{epochs}")
 
         # ==================================================
         # Current LR
         # ==================================================
 
-        current_lr = optimizer.param_groups[0][
-            "lr"
-        ]
+        current_lr = optimizer.param_groups[0]["lr"]
 
-        print(
-            f"LR: {current_lr:.8f}"
-        )
+        print(f"LR: {current_lr:.8f}")
 
         # ==================================================
         # Train
@@ -946,46 +817,27 @@ def train_model(
         # Store history
         # ==================================================
 
-        history["train_loss"].append(
-            train_metrics["loss"]
-        )
+        history["train_loss"].append(train_metrics["loss"])
 
-        history["val_loss"].append(
-            val_metrics["loss"]
-        )
+        history["val_loss"].append(val_metrics["loss"])
 
-        history["train_l1"].append(
-            train_metrics["l1"]
-        )
+        history["train_l1"].append(train_metrics["l1"])
 
-        history["val_l1"].append(
-            val_metrics["l1"]
-        )
+        history["val_l1"].append(val_metrics["l1"])
 
-        history["train_ssim"].append(
-            train_metrics["ssim"]
-        )
+        history["train_ssim"].append(train_metrics["ssim"])
 
-        history["val_ssim"].append(
-            val_metrics["ssim"]
-        )
+        history["val_ssim"].append(val_metrics["ssim"])
 
-        history["train_wavelet"].append(
-            train_metrics["wavelet"]
-        )
+        history["train_wavelet"].append(train_metrics["wavelet"])
 
-        history["val_wavelet"].append(
-            val_metrics["wavelet"]
-        )
+        history["val_wavelet"].append(val_metrics["wavelet"])
 
         # ==================================================
         # Best model
         # ==================================================
 
-        is_best = (
-            val_metrics["loss"]
-            < best_val_loss
-        )
+        is_best = val_metrics["loss"] < best_val_loss
 
         if is_best:
             best_val_loss = val_metrics["loss"]
@@ -995,11 +847,7 @@ def train_model(
                 checkpoint_path,
             )
 
-            print(
-                "Saved best model "
-                f"(validation loss: "
-                f"{best_val_loss:.6f})"
-            )
+            print("Saved best model " f"(validation loss: " f"{best_val_loss:.6f})")
 
         # ==================================================
         # Scheduler
@@ -1024,10 +872,7 @@ def train_model(
             val_indices=val_indices,
         )
 
-        print(
-            f"Saved checkpoint: "
-            f"{last_checkpoint_path}"
-        )
+        print(f"Saved checkpoint: " f"{last_checkpoint_path}")
 
         # ==================================================
         # Save history
@@ -1047,20 +892,11 @@ def train_model(
     print("TRAINING COMPLETE")
     print("=" * 70)
 
-    print(
-        f"Best validation loss: "
-        f"{best_val_loss:.6f}"
-    )
+    print(f"Best validation loss: " f"{best_val_loss:.6f}")
 
-    print(
-        f"Best model: "
-        f"{checkpoint_path}"
-    )
+    print(f"Best model: " f"{checkpoint_path}")
 
-    print(
-        f"Resume checkpoint: "
-        f"{last_checkpoint_path}"
-    )
+    print(f"Resume checkpoint: " f"{last_checkpoint_path}")
 
     print("=" * 70)
 
@@ -1076,27 +912,18 @@ def train_model(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=(
-            "Train/resume IlluWaveMamba3"
-        )
-    )
+    parser = argparse.ArgumentParser(description=("Train/resume IlluWaveMamba3"))
 
     parser.add_argument(
         "--resume",
         action="store_true",
-        help=(
-            "Resume from the last checkpoint."
-        ),
+        help=("Resume from the last checkpoint."),
     )
 
     parser.add_argument(
         "--no-resume",
         action="store_true",
-        help=(
-            "Ignore the existing checkpoint "
-            "and start fresh."
-        ),
+        help=("Ignore the existing checkpoint " "and start fresh."),
     )
 
     args = parser.parse_args()
@@ -1106,10 +933,7 @@ def main():
     # ======================================================
 
     if args.resume and args.no_resume:
-        raise ValueError(
-            "Use either --resume or "
-            "--no-resume, not both."
-        )
+        raise ValueError("Use either --resume or " "--no-resume, not both.")
 
     # Default behaviour:
     #
@@ -1127,15 +951,9 @@ def main():
     # Device
     # ======================================================
 
-    device = torch.device(
-        "cuda"
-        if torch.cuda.is_available()
-        else "cpu"
-    )
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    print(
-        f"Using device: {device}"
-    )
+    print(f"Using device: {device}")
 
     # ======================================================
     # Model
@@ -1146,15 +964,9 @@ def main():
         num_mamba_blocks=NUM_MAMBA_BLOCKS,
     )
 
-    parameter_count = sum(
-        p.numel()
-        for p in model.parameters()
-    )
+    parameter_count = sum(p.numel() for p in model.parameters())
 
-    print(
-        f"Parameters: "
-        f"{parameter_count:,}"
-    )
+    print(f"Parameters: " f"{parameter_count:,}")
 
     # ======================================================
     # Dataset
@@ -1176,9 +988,7 @@ def main():
         batch_size=BATCH_SIZE,
         shuffle=True,
         num_workers=NUM_WORKERS,
-        pin_memory=(
-            device.type == "cuda"
-        ),
+        pin_memory=(device.type == "cuda"),
     )
 
     val_loader = DataLoader(
@@ -1186,9 +996,7 @@ def main():
         batch_size=BATCH_SIZE,
         shuffle=False,
         num_workers=NUM_WORKERS,
-        pin_memory=(
-            device.type == "cuda"
-        ),
+        pin_memory=(device.type == "cuda"),
     )
 
     # ======================================================
