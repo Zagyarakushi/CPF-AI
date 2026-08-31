@@ -184,9 +184,7 @@ class IlluWaveMamba3(nn.Module):
         # conservative residual scale
         # ==================================================
 
-        self.res_scale = nn.Parameter(
-            torch.tensor(0.1)
-        )
+        self.res_scale = 0.5
 
     # ======================================================
     # Forward
