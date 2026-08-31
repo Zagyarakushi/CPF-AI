@@ -53,8 +53,12 @@ def test_training(tmp_path):
     # Temporary checkpoint
     # ==================================================
 
-    checkpoint = tmp_path / "test_model.pth"
-    last_checkpoint = tmp_path / "last_test_model.pth"
+    checkpoint_dir = tmp_path / "checkpoints"
+    checkpoint_dir.mkdir()
+
+    best_checkpoint = checkpoint_dir / "best_test_model.pth"
+    last_checkpoint = checkpoint_dir / "last_test_model.pth"
+    history_path = checkpoint_dir / "training_history.pth"
 
     # ==================================================
     # Dataset indices
@@ -74,8 +78,9 @@ def test_training(tmp_path):
         epochs=1,
         learning_rate=2e-4,
         weight_decay=1e-4,
-        checkpoint_path=str(checkpoint),
+        checkpoint_path=str(best_checkpoint),
         last_checkpoint_path=str(last_checkpoint),
+        history_path=str(history_path),
         device=torch.device("cpu"),
         train_indices=train_indices,
         val_indices=val_indices,
@@ -92,6 +97,8 @@ def test_training(tmp_path):
 
     assert len(result["history"]["val_loss"]) == 1
 
-    assert checkpoint.exists()
+    assert best_checkpoint.exists()
 
     assert last_checkpoint.exists()
+
+    assert history_path.exists()

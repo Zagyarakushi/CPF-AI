@@ -42,9 +42,6 @@ LAST_CHECKPOINT_PATH = f"{CHECKPOINT_DIR}/last_illuwavemamba3.pth"
 
 HISTORY_PATH = f"{CHECKPOINT_DIR}/training_history.pth"
 
-SPLIT_PATH = f"{CHECKPOINT_DIR}/dataset_split.pth"
-
-
 # ==========================================================
 # Reproducibility
 # ==========================================================
@@ -620,6 +617,7 @@ def train_model(
     weight_decay,
     checkpoint_path,
     last_checkpoint_path,
+    history_path,
     device,
     train_indices,
     val_indices,
@@ -879,7 +877,7 @@ def train_model(
 
         torch.save(
             history,
-            HISTORY_PATH,
+            history_path,
         )
 
     # ======================================================
@@ -1011,6 +1009,7 @@ def main():
         weight_decay=WEIGHT_DECAY,
         checkpoint_path=BEST_CHECKPOINT_PATH,
         last_checkpoint_path=LAST_CHECKPOINT_PATH,
+        history_path=HISTORY_PATH,
         device=device,
         train_indices=train_indices,
         val_indices=val_indices,
