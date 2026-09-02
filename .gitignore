@@ -35,4 +35,9 @@ ml_env/
 venv/
 
 # Keys
-*.key
+*.keycpf_ai.*
+checkpoint*
+
+*jpg
+*png
+evaluation_results/
