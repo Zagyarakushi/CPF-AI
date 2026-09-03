@@ -91,4 +91,4 @@ Defines the containerised services required to run the complete application stac
 | **Image Denoising** | **ViTRM (Vision Transformer Restoration Model)** | Remove Gaussian, real-world and sensor noise while preserving details. | **SIDD**, **DND**, **Flickr2K** |
 | **Image Upscaling / Downscaling** | **PiD (Progressive Image Diffusion)** | Super-resolution, learned downsampling, and image rescaling. | **DIV2K**, **Flickr2K**, **PPR10K** |
 | **Image Enhancement** | **Latent Consistency Model (LCM)** | Improve image quality, colour, contrast, sharpness, and overall visual appearance with fast inference. | **DIV2K**, **Flickr2K**, **PPR10K** |
-| **Low-Light / Night Image Enhancement** | **Wave-Mamba** | Enhance extremely dark images by recovering detail, reducing noise, and improving brightness. | **SID**, **ELD** |
+| **Low-Light / Night Image Enhancement** | **Wave-Mamba** | Enhance extremely dark images by recovering detail, reducing noise, and improving brightness. | **SID**, **ELD**, **LoL-V2** |
