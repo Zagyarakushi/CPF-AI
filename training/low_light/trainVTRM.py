@@ -27,6 +27,8 @@ matplotlib.use("Agg")  # headless backend, safe inside training loops
 import matplotlib.pyplot as plt
 from torchmetrics.image import StructuralSimilarityIndexMeasure
 from models.denoising.vtrm_denoise import ImageVisionTRMDenoiser as ImageVisionTRM
+from kornia.filters import sobel
+from kornia.color import rgb_to_lab
 import logging
 
 logging.basicConfig(
@@ -47,26 +49,33 @@ logger = logging.getLogger(__name__)
 DATASET_SEED = 42
 BATCH_SIZE = 1
 NUM_WORKERS = 4
-VTRM_KERNEL_SIZE = 512
+VTRM_KERNEL_SIZE = 600 #256, 512, 600, 768
 VALID_SIZES = {32, 64, 128, 256, 512}
 
 # -----------------------------------------------------------------------------
 # Training / patch configuration
 # -----------------------------------------------------------------------------
-NUM_EPOCHS=20
+NUM_EPOCHS=100
 PATCH_SIZE = VTRM_KERNEL_SIZE
 PADDING_MODE = "reflect"
 LEARNING_RATE = 3e-4
 WEIGHT_DECAY = 1e-4
-SSIM_WEIGHT = 0.8
-MSE_WEIGHT = 0.2
+
+SSIM_WEIGHT = 0.20
+CHARB_WEIGHT = 0.29
+EDGE_WEIGHT = 0.01
+MSE_WEIGHT = 0.10
+HIST_WEIGHT = 0.20
+COLOUR_WEIGHT = 0.20
+
+#MSE_WEIGHT = 0.2
 CHECKPOINT_DIR = Path("checkpoints")
 BEST_CHECKPOINT = CHECKPOINT_DIR / "best_model.pt"
 LAST_CHECKPOINT = CHECKPOINT_DIR / "last_model.pt"
 VISUALIZE_EVERY_IMAGES = 100
 PATCH_BATCH_SIZE = 1
 GRADIENT_CLIP_NORM = None
-VISUALIZATION_DIR = Path("training_visualizations")
+VISUALIZATION_DIR = Path(f"training_visualizations_PERCEPTUAL_COLOR_{VTRM_KERNEL_SIZE}")
 MAX_VISUALIZATIONS_PER_CHECKPOINT = None
 CLAMP_OUTPUT = True
 
@@ -668,6 +677,147 @@ def tensor_to_residual_image(
 
     return tensor.permute(1, 2, 0).numpy()
 
+def charbonnier_loss(pred, target, eps=1e-3):
+    """
+    Charbonnier loss:
+        sqrt((pred - target)^2 + eps^2)
+    """
+    return torch.sqrt(
+        (pred - target) ** 2 + eps ** 2
+    ).mean()
+
+def soft_histogram(x, bins=64, min_val=0.0, max_val=1.0, sigma=0.01):
+    """
+    Differentiable soft histogram.
+    x: [B, C, H, W]
+    returns: [B, C, bins]
+    """
+    device = x.device
+
+    centers = torch.linspace(
+        min_val,
+        max_val,
+        bins,
+        device=device,
+        dtype=x.dtype,
+    )
+
+    x = x.flatten(2).unsqueeze(-1)       # [B, C, N, 1]
+    centers = centers.view(1, 1, 1, bins)
+
+    weights = torch.exp(
+        -0.5 * ((x - centers) / sigma) ** 2
+    )
+
+    hist = weights.sum(dim=2)
+
+    # Normalise each channel
+    hist = hist / (hist.sum(dim=-1, keepdim=True) + 1e-8)
+
+    return hist
+
+def histogram_loss(pred, target, bins=64):
+    pred_hist = soft_histogram(pred, bins=bins)
+    target_hist = soft_histogram(target, bins=bins)
+
+    return F.l1_loss(pred_hist, target_hist)
+
+
+def perceptual_colour_loss(pred, target):
+    # rgb_to_lab expects RGB values in [0, 1]
+    pred = pred.clamp(0.0, 1.0)
+    target = target.clamp(0.0, 1.0)
+
+    pred_lab = rgb_to_lab(pred)
+    target_lab = rgb_to_lab(target)
+
+    # L = luminance, normalised to approximately [0, 1]
+    L_pred = pred_lab[:, 0:1] / 100.0
+    L_target = target_lab[:, 0:1] / 100.0
+
+    # a,b = chromatic information, approximately [-128, 127]
+    ab_pred = pred_lab[:, 1:3] / 128.0
+    ab_target = target_lab[:, 1:3] / 128.0
+
+    L_loss = F.l1_loss(L_pred, L_target)
+    ab_loss = F.l1_loss(ab_pred, ab_target)
+
+    return L_loss, ab_loss
+
+def restoration_loss(pred, target, ssim):
+    # -----------------------------------------
+    # Structural similarity
+    # -----------------------------------------
+    L_ssim = 1.0 - ssim
+
+    # -----------------------------------------
+    # Robust pixel reconstruction
+    # -----------------------------------------
+    L_charb = charbonnier_loss(
+        pred,
+        target,
+    )
+
+    # -----------------------------------------
+    # Pixel-wise reconstruction
+    # -----------------------------------------
+    L_mse = F.mse_loss(
+        pred,
+        target,
+    )
+
+    # -----------------------------------------
+    # High-frequency structure
+    # -----------------------------------------
+    L_edge = F.l1_loss(
+        sobel(pred),
+        sobel(target),
+    )
+
+    # -----------------------------------------
+    # Colour / intensity distribution
+    # -----------------------------------------
+    L_hist = histogram_loss(
+        pred,
+        target,
+    )
+
+    # -----------------------------------------
+    # Perceptual colour
+    # -----------------------------------------
+    L_colour_L, L_colour_ab = perceptual_colour_loss(
+        pred,
+        target,
+    )
+
+    L_colour = (
+        0.3 * L_colour_L
+        + 0.7 * L_colour_ab
+    )
+
+    # -----------------------------------------
+    # Total
+    # -----------------------------------------
+    loss = (
+        SSIM_WEIGHT * L_ssim
+        + CHARB_WEIGHT * L_charb
+        + EDGE_WEIGHT * L_edge
+        + MSE_WEIGHT * L_mse
+        + HIST_WEIGHT * L_hist
+        + COLOUR_WEIGHT * L_colour
+    )
+
+    return (
+        loss,
+        L_ssim,
+        L_charb,
+        L_edge,
+        L_mse,
+        L_hist,
+        L_colour,
+    )
+
+
 def train_one_epoch(
     model,
     ssim_obj,
@@ -681,6 +831,10 @@ def train_one_epoch(
     running_loss = 0.0
     running_mse = 0.0
     running_ssim = 0.0
+    running_charb = 0.0
+    running_edge = 0.0
+    running_hist = 0.0
+    running_colour = 0.0
 
     processed_images = 0
 
@@ -713,6 +867,10 @@ def train_one_epoch(
         total_patch_loss = 0.0
         total_patch_mse = 0.0
         total_patch_ssim = 0.0
+        total_patch_charb = 0.0
+        total_patch_edge = 0.0
+        total_patch_hist = 0.0
+        total_patch_colour = 0.0
 
         num_patches = input_patches.shape[0]
 
@@ -746,9 +904,10 @@ def train_one_epoch(
             )
 
             # SSIM must be converted into a minimisation loss.
-            loss = (
-                SSIM_WEIGHT * (1.0 - ssim_value)
-                + MSE_WEIGHT * mse
+            loss, L_ssim, L_charb, L_edge, L_mse, L_hist, L_colour = restoration_loss(
+                prediction,
+                gt_batch,
+                ssim_value
             )
 
             loss.backward()
@@ -772,6 +931,11 @@ def train_one_epoch(
             total_patch_loss += loss.item()
             total_patch_mse += mse.item()
             total_patch_ssim += ssim_value.item()
+            total_patch_charb += L_charb.item()
+            total_patch_edge += L_edge.item()
+            total_patch_mse += L_mse.item()
+            total_patch_hist += L_hist.item()
+            total_patch_colour += L_colour.item()
 
         # -------------------------------------------------------------
         # Gradient clipping
@@ -804,10 +968,33 @@ def train_one_epoch(
             1,
         )
 
+        image_charb = total_patch_charb / max(
+            len(predictions),
+            1,
+        )
+
+        image_edge = total_patch_edge / max(
+            len(predictions),
+            1,
+        )
+
+        image_hist = total_patch_hist / max(
+            len(predictions),
+            1,
+        )
+
+        image_colour = total_patch_colour / max(
+            len(predictions),
+            1,
+        )
+
         running_loss += image_loss
         running_mse += image_mse
         running_ssim += image_ssim
-
+        running_charb += image_charb
+        running_edge += image_edge
+        running_hist += image_hist
+        running_colour += image_colour
         processed_images += 1
 
         # -------------------------------------------------------------
@@ -963,19 +1150,27 @@ def train_one_epoch(
         ):
             logger.info(
                 "TRAIN | Epoch %d | Image %d/%d | "
-                "Loss %.6f | MSE %.6f | SSIM %.6f",
+                "Loss %.6f | MSE %.6f | SSIM %.6f | CHARB %.6f | EDGE %.6f | HIST %.6f | COLOUR %.6f",
                 epoch,
                 processed_images,
                 len(dataloader),
                 image_loss,
                 image_mse,
                 image_ssim,
+                image_charb,
+                image_edge,
+                image_hist,
+                image_colour
             )
 
     return {
         "loss": running_loss / max(processed_images, 1),
         "mse": running_mse / max(processed_images, 1),
         "ssim": running_ssim / max(processed_images, 1),
+        "charb": running_charb / max(processed_images, 1),
+        "edge": running_edge / max(processed_images, 1),
+        "hist": running_hist / max(processed_images, 1),
+        "colour": running_colour / max(processed_images, 1),
     }
 
 @torch.no_grad()
@@ -993,6 +1188,10 @@ def evaluate(
     running_loss = 0.0
     running_mse = 0.0
     running_ssim = 0.0
+    running_charb = 0.0
+    running_edge = 0.0
+    running_hist = 0.0
+    running_colour = 0.0
 
     processed_images = 0
 
@@ -1019,10 +1218,10 @@ def evaluate(
         image_loss = 0.0
         image_mse = 0.0
         image_ssim = 0.0
-
-        total_patch_loss = 0.0
-        total_patch_mse = 0.0
-        total_patch_ssim = 0.0
+        image_hist = 0.0
+        image_colour = 0.0
+        image_charb = 0.0
+        image_edge = 0.0
 
         num_patches = input_patches.shape[0]
 
@@ -1049,19 +1248,15 @@ def evaluate(
 
             prediction = clean
 
-            mse = F.mse_loss(
-                prediction,
-                gt_batch,
-            )
-
             ssim_value = ssim_obj(
                 prediction,
                 gt_batch,
             )
 
-            loss = (
-                SSIM_WEIGHT * (1.0 - ssim_value)
-                + MSE_WEIGHT * mse
+            loss, L_ssim, L_charb, L_edge, L_mse, L_hist, L_colour = restoration_loss(
+                prediction,
+                gt_batch,
+                ssim_value
             )
 
             predictions.append(
@@ -1080,10 +1275,13 @@ def evaluate(
                 correction.detach()
             )
 
-            total_patch_loss += loss.item()
-            total_patch_mse += mse.item()
-            total_patch_ssim += ssim_value.item()
-
+            image_loss += loss.item()
+            image_mse += L_mse.item()
+            image_ssim += ssim_value.item()
+            image_hist += L_hist.item()
+            image_colour += L_colour.item()
+            image_charb += L_charb.item()
+            image_edge += L_edge.item()
         num_patch_batches = max(len(predictions), 1)
 
         image_loss /= num_patch_batches
@@ -1093,6 +1291,10 @@ def evaluate(
         running_loss += image_loss
         running_mse += image_mse
         running_ssim += image_ssim
+        running_hist += image_hist
+        running_colour += image_colour
+        running_charb += image_charb
+        running_edge += image_edge
 
         processed_images += 1
 
@@ -1226,7 +1428,7 @@ def evaluate(
                 reconstructed_prediction,
                 reconstructed_gt,
                 batch["image_id"][0],
-                CHECKPOINT_DIR,
+                checkpoint_dir,
                 epoch,
                 processed_images,
             )
@@ -1237,19 +1439,27 @@ def evaluate(
         ):
             logger.info(
                 "%s | Image %d/%d | "
-                "Loss %.6f | MSE %.6f | SSIM %.6f",
+                "Loss %.6f | MSE %.6f | SSIM %.6f | CHARB %.6f | EDGE %.6f | HIST %.6f | COLOUR %.6f",
                 split_name.upper(),
                 processed_images,
                 len(dataloader),
                 image_loss,
                 image_mse,
                 image_ssim,
+                image_charb,
+                image_edge,
+                image_hist,
+                image_colour
             )
 
     return {
         "loss": running_loss / max(processed_images, 1),
         "mse": running_mse / max(processed_images, 1),
         "ssim": running_ssim / max(processed_images, 1),
+        "hist": running_hist / max(processed_images, 1),
+        "colour": running_colour / max(processed_images, 1),
+        "charb": running_charb / max(processed_images, 1),
+        "edge": running_edge / max(processed_images, 1),
     }
 
 
@@ -1370,7 +1580,7 @@ def run():
         target_ch=3,
         extrapolated_ch=4,
         kernel_size=VTRM_KERNEL_SIZE,
-        K=3,
+        K=1,
     ).to(device)
 
     # =========================================================================
@@ -1480,10 +1690,14 @@ def run():
 
         logger.info(
             "VAL COMPLETE | "
-            "Loss %.6f | MSE %.6f | SSIM %.6f",
+            "Loss %.6f | MSE %.6f | SSIM %.6f | CHARB %.6f | EDGE %.6f | HIST %.6f | COLOUR %.6f",
             val_metrics["loss"],
             val_metrics["mse"],
             val_metrics["ssim"],
+            val_metrics["charb"],
+            val_metrics["edge"],
+            val_metrics["hist"],
+            val_metrics["colour"],
         )
 
         history["train"].append(
@@ -1512,7 +1726,10 @@ def run():
                     "learning_rate": LEARNING_RATE,
                     "weight_decay": WEIGHT_DECAY,
                     "ssim_weight": SSIM_WEIGHT,
-                    "mse_weight": MSE_WEIGHT,
+                    "charb_weight": CHARB_WEIGHT,
+                    "edge_weight": EDGE_WEIGHT,
+                    "hist_weight": HIST_WEIGHT,
+                    "colour_weight": COLOUR_WEIGHT,
                 },
             },
             LAST_CHECKPOINT,
@@ -1541,7 +1758,10 @@ def run():
                         "learning_rate": LEARNING_RATE,
                         "weight_decay": WEIGHT_DECAY,
                         "ssim_weight": SSIM_WEIGHT,
-                        "mse_weight": MSE_WEIGHT,
+                        "charb_weight": CHARB_WEIGHT,
+                        "edge_weight": EDGE_WEIGHT,
+                        "hist_weight": HIST_WEIGHT,
+                        "colour_weight": COLOUR_WEIGHT,
                     },
                 },
                 BEST_CHECKPOINT,
@@ -1640,6 +1860,26 @@ def run():
     logger.info(
         "Test SSIM  : %.6f",
         test_metrics["ssim"],
+    )
+
+    logger.info(
+        "Test CHARB : %.6f",
+        test_metrics["charb"],
+    )
+
+    logger.info(
+        "Test EDGE  : %.6f",
+        test_metrics["edge"],
+    )
+
+    logger.info(
+        "Test HIST  : %.6f",
+        test_metrics["hist"],
+    )
+
+    logger.info(
+        "Test COLOUR: %.6f",
+        test_metrics["colour"],
     )
 
     # =========================================================================
