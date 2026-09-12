@@ -49,7 +49,7 @@ model.eval()
 # Load image
 # ==========================
 
-img = Image.open("low00690.png").convert("RGB")
+img = Image.open("dataset/Real_captured/Train/Low/low00536.png").convert("RGB")
 # img = Image.open("dark.jpg").convert("RGB")
 
 transform = transforms.ToTensor()

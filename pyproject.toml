@@ -15,6 +15,17 @@ dependencies = [
     "scikit-learn"
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest"
+]
+
+dev = [
+    "pytest",
+    "black",
+    "ruff"
+]
+
 [tool.black]
 line-length = 88
 target-version = ["py311"]
