@@ -1,7 +1,45 @@
-cpf_ai.*
+# VSCode
+.vscode/
+
+# Audio
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# Text / logs
+*.log
+
+# PDFs
+*.pdf
+
+# Training artifacts
+*.json
 checkpoint*
+*.ckpt
+*.pth
+*.pt
+
+# Data
+data/
+*.tar
+*.zip
+
+# Python cache
 __pycache__/
+*.pyc
+
+# Virtual env
+ml_env/
+venv/
+
+# Keys
+*.keycpf_ai.*
+checkpoint*
+
 *jpg
 *png
 evaluation_results/
 *.zip
+cpf_ai.egg-info/

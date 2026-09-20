@@ -1,0 +1,100 @@
+Analyzing archive: Flickr2K.tar with extension: .tar
+100%|██████████████| 18550/18550 [08:00<00:00, 38.58it/s]
+Analysis for Flickr2K.tar:
+                                           file  ...  format
+0  Flickr2K/Flickr2K_LR_bicubic/X3/000726x3.png  ...     PNG
+1  Flickr2K/Flickr2K_LR_bicubic/X3/001434x3.png  ...     PNG
+2  Flickr2K/Flickr2K_LR_bicubic/X3/000103x3.png  ...     PNG
+3  Flickr2K/Flickr2K_LR_bicubic/X3/001797x3.png  ...     PNG
+4  Flickr2K/Flickr2K_LR_bicubic/X3/001643x3.png  ...     PNG
+
+[5 rows x 6 columns]
+channels
+3    18550
+Name: count, dtype: int64
+mode
+RGB    18550
+Name: count, dtype: int64
+              width        height
+count  18550.000000  18550.000000
+mean     875.043558    656.196765
+std      485.762748    379.146519
+min      255.000000    204.000000
+25%      510.000000    381.000000
+50%      680.000000    510.000000
+75%     1020.000000    680.000000
+max     2040.000000   2040.000000
+Analyzing archive: SIDD_Medium_Srgb.zip with extension: .zip
+Files: 804
+['mnt/d/SIDD_Medium_Srgb/', 'mnt/d/SIDD_Medium_Srgb/Data/', 'mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_00060_3200_L/', 'mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_00060_3200_L/0001_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_00060_3200_L/0001_GT_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_00060_3200_L/0001_NOISY_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_00060_3200_L/0001_NOISY_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_00020_3200_N/', 'mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_00020_3200_N/0002_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_00020_3200_N/0002_GT_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_00020_3200_N/0002_NOISY_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_00020_3200_N/0002_NOISY_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0003_001_S6_00100_00060_3200_H/', 'mnt/d/SIDD_Medium_Srgb/Data/0003_001_S6_00100_00060_3200_H/0003_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0003_001_S6_00100_00060_3200_H/0003_GT_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0003_001_S6_00100_00060_3200_H/0003_NOISY_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0003_001_S6_00100_00060_3200_H/0003_NOISY_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0004_001_S6_00100_00060_4400_L/', 'mnt/d/SIDD_Medium_Srgb/Data/0004_001_S6_00100_00060_4400_L/0004_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0004_001_S6_00100_00060_4400_L/0004_GT_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0004_001_S6_00100_00060_4400_L/0004_NOISY_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0004_001_S6_00100_00060_4400_L/0004_NOISY_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0005_001_S6_00100_00060_4400_N/', 'mnt/d/SIDD_Medium_Srgb/Data/0005_001_S6_00100_00060_4400_N/0005_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0005_001_S6_00100_00060_4400_N/0005_GT_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0005_001_S6_00100_00060_4400_N/0005_NOISY_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0005_001_S6_00100_00060_4400_N/0005_NOISY_SRGB_011.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0006_001_S6_00100_00060_4400_H/', 'mnt/d/SIDD_Medium_Srgb/Data/0006_001_S6_00100_00060_4400_H/0006_GT_SRGB_010.PNG', 'mnt/d/SIDD_Medium_Srgb/Data/0006_001_S6_00100_00060_4400_H/0006_GT_SRGB_011.PNG']
+100%|██████████████████| 640/640 [04:20<00:00,  2.46it/s]
+Analysis for SIDD_Medium_Srgb.zip:
+                                                file  ...  format
+0  mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_...  ...     PNG
+1  mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_...  ...     PNG
+2  mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_...  ...     PNG
+3  mnt/d/SIDD_Medium_Srgb/Data/0001_001_S6_00100_...  ...     PNG
+4  mnt/d/SIDD_Medium_Srgb/Data/0002_001_S6_00100_...  ...     PNG
+
+[5 rows x 6 columns]
+channels
+3    640
+Name: count, dtype: int64
+mode
+RGB    640
+Name: count, dtype: int64
+             width       height
+count   640.000000   640.000000
+mean   4471.000000  3032.475000
+std     585.989366    39.190231
+min    4032.000000  2988.000000
+25%    4032.000000  3000.000000
+50%    4048.000000  3024.000000
+75%    5312.000000  3044.000000
+max    5328.000000  3120.000000
+Analyzing archive: SIDD_Medium.zip with extension: .zip
+Found 640 RAW images
+100%|██████████████████| 640/640 [05:23<00:00,  1.98it/s]
+
+========== SIDD RAW Summary ==========
+Images   : 640
+Channels :
+channels
+1    640
+Name: count, dtype: int64
+
+Format   :
+format
+MATLAB v7.3 (HDF5)    640
+Name: count, dtype: int64
+
+DType    :
+dtype
+float32    640
+Name: count, dtype: int64
+
+             width       height
+count   640.000000   640.000000
+mean   3032.475000  4471.000000
+std      39.190231   585.989366
+min    2988.000000  4032.000000
+25%    3000.000000  4032.000000
+50%    3024.000000  4048.000000
+75%    3044.000000  5312.000000
+max    3120.000000  5328.000000
+              min         max        mean         std
+count  640.000000  640.000000  640.000000  640.000000
+mean     0.000097    0.523138    0.078505    0.067578
+std      0.000975    0.360786    0.084775    0.064219
+min      0.000000    0.030240    0.002896    0.002383
+25%      0.000000    0.186643    0.022744    0.021658
+50%      0.000000    0.408969    0.039887    0.044124
+75%      0.000000    0.969605    0.113866    0.100742
+max      0.014639    1.000000    0.557837    0.339870
+Analysis for SIDD_Medium.zip:
+                                                file  ...       std
+0  SIDD_Medium_Raw/Data/0001_001_S6_00100_00060_3...  ...  0.025682
+1  SIDD_Medium_Raw/Data/0001_001_S6_00100_00060_3...  ...  0.025683
+2  SIDD_Medium_Raw/Data/0001_001_S6_00100_00060_3...  ...  0.026328
+3  SIDD_Medium_Raw/Data/0001_001_S6_00100_00060_3...  ...  0.026329
+4  SIDD_Medium_Raw/Data/0002_001_S6_00100_00020_3...  ...  0.076814
