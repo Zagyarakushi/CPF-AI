@@ -41,5 +41,6 @@ checkpoint*
 *jpg
 *png
 evaluation_results/
-*.zip
 cpf_ai.egg-info/
+*PNG
+dataset/
