@@ -1,102 +1,298 @@
 
 import argparse
-import os
+import math
 import random
+from pathlib import Path
 
 import torch
-import torch.nn.functional as F
-from torch.utils.data import DataLoader, random_split
+from torch import nn
+from torch.utils.data import Dataset, DataLoader
 
-from models.super_resolution.pid_sr import PiDSuperResolution
-from training.super_resolution.preprocessor import SuperResolutionDataset
+from PIL import Image, ImageOps
+import torchvision.transforms.functional as TF
 
-
-def loss_fn(pred, target):
-    # Robust pixel reconstruction.
-    pixel = torch.sqrt((pred - target).square() + 1e-6).mean()
-
-    # Encourage edges and fine structure to match the target.
-    pred_dx = pred[..., 1:] - pred[..., :-1]
-    true_dx = target[..., 1:] - target[..., :-1]
-
-    pred_dy = pred[..., 1:, :] - pred[..., :-1, :]
-    true_dy = target[..., 1:, :] - target[..., :-1, :]
-
-    edge = F.l1_loss(pred_dx, true_dx) + F.l1_loss(pred_dy, true_dy)
-
-    return pixel + 0.1 * edge
+from models.super_resolution.small_pid import (
+    SmallPiDSuperResolution,
+)
 
 
-@torch.no_grad()
-def validate(model, loader, device):
-    model.eval()
+IMAGE_EXTENSIONS = {
+    ".png", ".jpg", ".jpeg", ".bmp",
+    ".webp", ".tif", ".tiff",
+}
+
+
+def find_images(root):
+    root = Path(root)
+
+    if not root.exists():
+        raise FileNotFoundError(
+            f"Dataset path does not exist: {root}"
+        )
+
+    return sorted(
+        path
+        for path in root.rglob("*")
+        if path.is_file()
+        and path.suffix.lower() in IMAGE_EXTENSIONS
+    )
+
+
+class SRDataset(Dataset):
+    """Generate LR/HR training pairs from HR source images."""
+
+    def __init__(
+        self,
+        paths,
+        patch_size=64,
+        scale=2,
+        augment=True,
+        samples_per_image=8,
+    ):
+        self.paths = list(paths)
+        self.patch_size = patch_size
+        self.scale = scale
+        self.hr_patch = patch_size * scale
+        self.augment = augment
+        self.samples_per_image = samples_per_image
+
+        if not self.paths:
+            raise ValueError("Dataset contains no images.")
+
+    def __len__(self):
+        return len(self.paths) * self.samples_per_image
+
+    def __getitem__(self, index):
+        path = self.paths[index % len(self.paths)]
+
+        try:
+            image = Image.open(path).convert("RGB")
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not read image {path}: {exc}"
+            ) from exc
+
+        # Enlarge small source images when necessary.
+        minimum = self.hr_patch
+
+        if image.width < minimum or image.height < minimum:
+            ratio = max(
+                minimum / image.width,
+                minimum / image.height,
+            )
+
+            new_size = (
+                math.ceil(image.width * ratio),
+                math.ceil(image.height * ratio),
+            )
+
+            image = image.resize(
+                new_size,
+                Image.Resampling.LANCZOS,
+            )
+
+        # Random crop in high-resolution space.
+        max_x = image.width - self.hr_patch
+        max_y = image.height - self.hr_patch
+
+        left = random.randint(0, max_x)
+        top = random.randint(0, max_y)
+
+        image = image.crop((
+            left,
+            top,
+            left + self.hr_patch,
+            top + self.hr_patch,
+        ))
+
+        # Geometric augmentations preserve image quality.
+        if self.augment:
+            if random.random() < 0.5:
+                image = ImageOps.mirror(image)
+
+            if random.random() < 0.5:
+                image = ImageOps.flip(image)
+
+            rotations = random.randrange(4)
+
+            if rotations:
+                image = image.rotate(
+                    90 * rotations,
+                    expand=False,
+                )
+
+        # HR target in [0, 1].
+        high = TF.to_tensor(image)
+
+        # Generate LR input from the same HR crop.
+        low = TF.resize(
+            high,
+            [self.patch_size, self.patch_size],
+            interpolation=TF.InterpolationMode.BICUBIC,
+            antialias=True,
+        )
+
+        return low, high
+
+
+def set_seed(seed):
+    random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def run_epoch(
+    model,
+    loader,
+    criterion,
+    device,
+    optimizer=None,
+):
+    training = optimizer is not None
+    model.train(training)
+
     total_loss = 0.0
-    total_mse = 0.0
-    count = 0
+    total_items = 0
 
     for low, high in loader:
         low = low.to(device)
         high = high.to(device)
 
-        pred = model(low)
-        loss = loss_fn(pred, high)
-        mse = F.mse_loss(pred, high)
+        if training:
+            optimizer.zero_grad(set_to_none=True)
 
-        n = low.size(0)
-        total_loss += loss.item() * n
-        total_mse += mse.item() * n
-        count += n
+        with torch.set_grad_enabled(training):
+            prediction = model(low)
+            loss = criterion(prediction, high)
 
-    model.train()
+            if training:
+                loss.backward()
 
-    mse = total_mse / max(count, 1)
-    psnr = 99.0 if mse < 1e-10 else -10.0 * torch.log10(
-        torch.tensor(mse)
-    ).item()
+                nn.utils.clip_grad_norm_(
+                    model.parameters(),
+                    max_norm=1.0,
+                )
 
-    return total_loss / max(count, 1), psnr
+                optimizer.step()
+
+        batch_size = low.shape[0]
+        total_loss += loss.item() * batch_size
+        total_items += batch_size
+
+    return total_loss / max(total_items, 1)
+
+
+def save_checkpoint(
+    path,
+    model,
+    optimizer,
+    epoch,
+    best_loss,
+    args,
+):
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    torch.save(
+        {
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "epoch": epoch,
+            "best_loss": best_loss,
+            "config": {
+                "scale": args.scale,
+                "channels": args.channels,
+                "blocks": args.blocks,
+            },
+        },
+        path,
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Train a compact PiD-style SR model."
+    )
+
     parser.add_argument("--data", required=True)
-    parser.add_argument("--output", default="checkpoints/pid_sr")
-    parser.add_argument("--epochs", type=int, default=150)
+    parser.add_argument(
+        "--output",
+        default="checkpoints/super_resolution/small_pid_sr_best.pth",
+    )
+    parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--patch-size", type=int, default=64)
-    parser.add_argument("--scale", type=int, default=2)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--scale", type=int, choices=[2, 3, 4], default=2)
+    parser.add_argument("--channels", type=int, default=24)
+    parser.add_argument("--blocks", type=int, default=3)
+    parser.add_argument("--samples-per-image", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=2e-4)
+    parser.add_argument("--val-split", type=float, default=0.1)
+    parser.add_argument("--workers", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--resume", default=None)
+
     args = parser.parse_args()
 
-    seed = 42
-    random.seed(seed)
-    torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
+    if args.epochs < 1 or args.batch_size < 1:
+        parser.error("epochs and batch-size must be positive")
 
-    device = torch.device(
-        "cuda" if torch.cuda.is_available() else "cpu"
+    if args.patch_size < 8:
+        parser.error("patch-size must be at least 8")
+
+    if args.samples_per_image < 1:
+        parser.error("samples-per-image must be positive")
+
+    if not 0.0 <= args.val_split < 1.0:
+        parser.error("val-split must be in [0, 1)")
+
+    set_seed(args.seed)
+
+    # Explicitly run on CPU.
+    device = torch.device("cpu")
+
+    torch.set_num_threads(
+        max(1, min(4, torch.get_num_threads()))
     )
-    os.makedirs(args.output, exist_ok=True)
 
-    dataset = SuperResolutionDataset(
-        root_dir=args.data,
+    print(f"Device: {device}")
+
+    paths = find_images(args.data)
+
+    if not paths:
+        raise RuntimeError(
+            f"No supported images found under {args.data}"
+        )
+
+    print(f"Found {len(paths)} images")
+
+    # Split by source image, not by generated crop.
+    shuffled = list(paths)
+    random.Random(args.seed).shuffle(shuffled)
+
+    if len(shuffled) > 1 and args.val_split > 0:
+        val_count = max(
+            1,
+            round(len(shuffled) * args.val_split),
+        )
+        val_count = min(val_count, len(shuffled) - 1)
+
+        val_paths = shuffled[:val_count]
+        train_paths = shuffled[val_count:]
+    else:
+        train_paths = shuffled
+        val_paths = []
+
+        if args.val_split > 0:
+            print(
+                "Warning: only one source image; "
+                "validation is disabled."
+            )
+
+    train_ds = SRDataset(
+        train_paths,
         patch_size=args.patch_size,
         scale=args.scale,
         augment=True,
-    )
-
-    if len(dataset) < 2:
-        raise ValueError("Provide at least two training images.")
-
-    val_size = max(1, int(len(dataset) * 0.1))
-    train_size = len(dataset) - val_size
-
-    train_ds, val_ds = random_split(
-        dataset,
-        [train_size, val_size],
-        generator=torch.Generator().manual_seed(seed),
+        samples_per_image=args.samples_per_image,
     )
 
     train_loader = DataLoader(
@@ -104,90 +300,141 @@ def main():
         batch_size=args.batch_size,
         shuffle=True,
         num_workers=args.workers,
-        pin_memory=device.type == "cuda",
+        pin_memory=False,
     )
 
-    val_loader = DataLoader(
-        val_ds,
-        batch_size=args.batch_size,
-        shuffle=False,
-        num_workers=args.workers,
-        pin_memory=device.type == "cuda",
+    val_loader = None
+
+    if val_paths:
+        val_ds = SRDataset(
+            val_paths,
+            patch_size=args.patch_size,
+            scale=args.scale,
+            augment=False,
+            samples_per_image=max(
+                1, args.samples_per_image // 2
+            ),
+        )
+
+        val_loader = DataLoader(
+            val_ds,
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=args.workers,
+            pin_memory=False,
+        )
+
+    model = SmallPiDSuperResolution(
+        scale=args.scale,
+        channels=args.channels,
+        num_blocks=args.blocks,
+    ).to(device)
+
+    parameter_count = sum(
+        parameter.numel()
+        for parameter in model.parameters()
     )
 
-    model = PiDSuperResolution(scale=args.scale).to(device)
+    print(f"Parameters: {parameter_count:,}")
 
-    optimizer = torch.optim.AdamW(
+    criterion = nn.L1Loss()
+
+    optimizer = torch.optim.Adam(
         model.parameters(),
         lr=args.lr,
-        weight_decay=1e-4,
     )
 
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=args.epochs
+        optimizer,
+        T_max=args.epochs,
     )
 
-    use_amp = device.type == "cuda"
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
-    best_psnr = float("-inf")
+    start_epoch = 1
+    best_loss = float("inf")
 
-    for epoch in range(1, args.epochs + 1):
-        model.train()
-        running_loss = 0.0
-        seen = 0
+    if args.resume:
+        checkpoint = torch.load(
+            args.resume,
+            map_location=device,
+        )
 
-        for low, high in train_loader:
-            low = low.to(device, non_blocking=True)
-            high = high.to(device, non_blocking=True)
+        model.load_state_dict(
+            checkpoint.get(
+                "model_state_dict", checkpoint
+            )
+        )
 
-            optimizer.zero_grad(set_to_none=True)
+        if "optimizer_state_dict" in checkpoint:
+            optimizer.load_state_dict(
+                checkpoint["optimizer_state_dict"]
+            )
 
-            with torch.autocast(
-                device_type=device.type,
-                dtype=torch.float16,
-                enabled=use_amp,
-            ):
-                pred = model(low)
-                loss = loss_fn(pred, high)
+        start_epoch = checkpoint.get("epoch", 0) + 1
+        best_loss = checkpoint.get(
+            "best_loss", float("inf")
+        )
 
-            scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(optimizer)
-            scaler.update()
+        print(f"Resumed from {args.resume}")
 
-            running_loss += loss.item() * low.size(0)
-            seen += low.size(0)
+    output_path = Path(args.output)
+
+    last_path = output_path.with_name(
+        output_path.stem + "_last.pth"
+    )
+
+    for epoch in range(start_epoch, args.epochs + 1):
+        train_loss = run_epoch(
+            model,
+            train_loader,
+            criterion,
+            device,
+            optimizer,
+        )
+
+        if val_loader is not None:
+            with torch.no_grad():
+                val_loss = run_epoch(
+                    model,
+                    val_loader,
+                    criterion,
+                    device,
+                )
+        else:
+            val_loss = train_loss
 
         scheduler.step()
-        val_loss, val_psnr = validate(model, val_loader, device)
-        train_loss = running_loss / max(seen, 1)
 
         print(
             f"Epoch {epoch:03d}/{args.epochs} | "
-            f"train={train_loss:.5f} | "
-            f"val={val_loss:.5f} | "
-            f"PSNR={val_psnr:.2f} dB"
+            f"train L1: {train_loss:.6f} | "
+            f"val L1: {val_loss:.6f} | "
+            f"lr: {scheduler.get_last_lr()[0]:.2e}"
         )
 
-        checkpoint = {
-            "model": model.state_dict(),
-            "scale": args.scale,
-            "epoch": epoch,
-            "val_psnr": val_psnr,
-        }
-
-        torch.save(
-            checkpoint,
-            os.path.join(args.output, "last.pth"),
+        save_checkpoint(
+            last_path,
+            model,
+            optimizer,
+            epoch,
+            best_loss,
+            args,
         )
 
-        if val_psnr > best_psnr:
-            best_psnr = val_psnr
-            torch.save(
-                checkpoint,
-                os.path.join(args.output, "best.pth"),
+        if val_loss < best_loss:
+            best_loss = val_loss
+
+            save_checkpoint(
+                output_path,
+                model,
+                optimizer,
+                epoch,
+                best_loss,
+                args,
             )
+
+            print(f"Saved best model: {output_path}")
+
+    print(f"Finished. Best model: {output_path}")
 
 
 if __name__ == "__main__":

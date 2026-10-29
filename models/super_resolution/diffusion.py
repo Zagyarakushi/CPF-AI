@@ -1,98 +1,39 @@
+
 import torch
 
 
 class FlowMatching:
     """
-    Basic conditional flow-matching utilities.
+    Conditional flow-matching utilities.
 
-    The interpolation path is:
-
+    Interpolation path:
         x_t = (1-t) * clean + t * noise
 
-    Therefore:
-
+    Target velocity:
         dx/dt = noise - clean
     """
 
-    # ======================================================
-    # Sample timestep
-    # ======================================================
+    def sample_time(self, batch_size, device):
+        return torch.rand(batch_size, device=device)
 
-    def sample_time(
-        self,
-        batch_size,
-        device,
-    ):
+    def create_noisy_image(self, clean, noise, timestep):
+        timestep = timestep.reshape(-1, 1, 1, 1)
 
-        return torch.rand(
-            batch_size,
-            device=device,
-        )
+        return (1.0 - timestep) * clean + timestep * noise
 
-    # ======================================================
-    # Create noisy image
-    # ======================================================
-
-    def create_noisy_image(
-        self,
-        clean,
-        noise,
-        timestep,
-    ):
-
-        timestep = timestep.reshape(
-            -1,
-            1,
-            1,
-            1,
-        )
-
-        return (
-            (1.0 - timestep)
-            * clean
-            + timestep
-            * noise
-        )
-
-    # ======================================================
-    # Target velocity
-    # ======================================================
-
-    def target_velocity(
-        self,
-        clean,
-        noise,
-    ):
-
-        return (
-            noise - clean
-        )
-
-    # ======================================================
-    # Sampling
-    # ======================================================
+    def target_velocity(self, clean, noise):
+        return noise - clean
 
     @torch.no_grad()
-    def sample(
-        self,
-        model,
-        condition,
-        output_shape,
-        steps=20,
-    ):
-        """
-        Start from Gaussian noise at t=1 and
-        integrate the learned velocity backwards
-        toward t=0.
-        """
+    def sample(self, model, condition, output_shape, steps=100):
+        device = condition.device
+        batch_size = output_shape[0]
 
-        device = (
-            condition.device
-        )
-
+        # Start at t=1 with Gaussian noise.
         image = torch.randn(
             output_shape,
             device=device,
+            dtype=condition.dtype,
         )
 
         timesteps = torch.linspace(
@@ -100,50 +41,33 @@ class FlowMatching:
             0.0,
             steps + 1,
             device=device,
+            dtype=condition.dtype,
         )
 
-        for index in range(
-            steps
-        ):
+        for i in range(steps):
+            t = timesteps[i]
+            t_next = timesteps[i + 1]
+            dt = t_next - t
 
-            timestep = (
-                timesteps[index]
+            t_batch = t.expand(batch_size)
+            t_next_batch = t_next.expand(batch_size)
+
+            # First velocity estimate.
+            velocity_1 = model.forward_diffusion(
+                image, condition, t_batch
             )
 
-            next_timestep = (
-                timesteps[index + 1]
+            # Euler prediction.
+            predicted_image = image + dt * velocity_1
+
+            # Second velocity estimate.
+            velocity_2 = model.forward_diffusion(
+                predicted_image, condition, t_next_batch
             )
 
-            batch_size = (
-                output_shape[0]
-            )
-
-            timestep_batch = (
-                torch.full(
-                    (
-                        batch_size,
-                    ),
-                    timestep,
-                    device=device,
-                )
-            )
-
-            velocity = (
-                model.forward_diffusion(
-                    image,
-                    condition,
-                    timestep_batch,
-                )
-            )
-
-            dt = (
-                next_timestep
-                - timestep
-            )
-
-            image = (
-                image
-                + dt * velocity
+            # Heun correction.
+            image = image + (dt * 0.5) * (
+                velocity_1 + velocity_2
             )
 
         return image
